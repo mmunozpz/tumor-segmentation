@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Data — never commit raw NIfTI or large binaries
+Train/
+Test/
+*.nii
+*.nii.gz
+*.mha
+*.mhd
+
+# Model outputs & submissions
+outputs/
+checkpoints/
+runs/
+*.pth
+*.pt
+*.ckpt
+*.csv
+
+# IDE
+.vscode/
+.idea/
+*.code-workspace
+
+# OS
+.DS_Store
+Thumbs.db
