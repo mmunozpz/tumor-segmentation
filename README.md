@@ -182,7 +182,3 @@ Open and run `final_ensemble.ipynb` top-to-bottom. The notebook will:
 5. Write `submission.csv`.
 
 ---
-
-## AI Use
-
-AI assistance (Claude Code) was used to help implement abstractions such as the center-stratified 5-fold splitting logic to prevent data leakage across the three independently trained models.
