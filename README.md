@@ -2,7 +2,7 @@
 
 **AIRxMic 2026 Challenge · HECKTOR 2025 Dataset**
 
-*María Terceño · Sergio Cabrera · María Muñoz*
+*María Muñoz · María Terceño · Sergio Cabrera*
 
 ---
 
