@@ -1,148 +1,188 @@
-AIRxMic 2026 - HN Tumor Segmentation
-Goal: train a DL model to segment HN tumors on CT 2D slices with multicentric data. Evaluation on an external set
+# Head & Neck Tumor Segmentation — 3-Model Ensemble
 
-Overview
-The objective of this challenge is to develop a DL-based model for the automatic segmentation of primary head and neck tumors from CT images.
+**AIRxMic 2026 Challenge · HECKTOR 2025 Dataset**
 
-Participants are expected to design and implement a complete pipeline that:
+*María Terceño · Sergio Cabrera · María Muñoz*
 
-Takes as input CT images (2D slices).
-Outputs binary segmentation masks identifying tumor tissue.
-The use of FDG-PET images is optional and may be exploited to improve performance, but it is not mandatory. The primary evaluation will be performed on tumor segmentation accuracy.
+---
 
-Description
-Head and Neck (H&N) cancers represent a major global health burden and are among the most common malignancies worldwide, ranking as the 5th leading cancer by incidence. These cancers arise in anatomically complex regions that include critical organs responsible for speech, swallowing, breathing, and vision. As a result, both diagnosis and treatment planning are particularly challenging. Radiotherapy, often combined with systemic therapies such as cetuximab or chemotherapy, is a cornerstone of treatment for locally advanced H&N cancers. Despite advances in treatment techniques, locoregional failure rates remain high, affecting up to 40% of patients within the first two years after treatment. Early identification of tumor extent and precise delineation of malignant tissue are therefore essential for optimal treatment planning, dose escalation strategies, and outcome prediction. Medical imaging plays a central role in this process. In particular:
+## Challenge Overview
 
-Computed Tomography (CT) provides high-resolution anatomical information and is routinely used for radiotherapy planning.
-Fluorodeoxyglucose Positron Emission Tomography (FDG-PET) provides functional and metabolic information that highlights hypermetabolic tumor tissue.
-The combination of PET and CT imaging offers complementary and synergistic information, making PET/CT a powerful modality for tumor detection, segmentation, and characterization. However, manual delineation of tumors and lymph nodes on PET/CT images is time- consuming, subject to inter-observer variability, and difficult to scale to large clinical cohorts. This motivates the development of automatic and robust segmentation algorithms based on modern image analysis techniques, including machine learning and deep learning.
+The goal is to automatically segment primary head and neck (H&N) tumors from 2D CT image slices. H&N cancers rank as the **5th most common malignancy worldwide** and arise in anatomically complex regions critical for speech, swallowing, and breathing — making precise tumor delineation essential for radiotherapy planning.
 
-Evaluation
-Model performance will be evaluated automatically on Kaggle using the Dice Score Coefficient (DSC):
+**Input:** 2D axial slices from CT (required) and FDG-PET (optional).  
+**Output:** Binary segmentation mask identifying tumor tissue.  
+**Metric:** Dice Score Coefficient (DSC) evaluated on Kaggle, including both tumor-containing and empty slices.
 
-$$DSC = \frac{2 | A \cap B |}{|A|+|B|}$$
+> Both tumor and empty slices are evaluated — correctly predicting empty slices is as important as segmenting tumor slices for clinical applicability.
 
-where:
+---
 
-A is the predicted segmentation.
-B is the ground truth segmentation.
-Test Data
-Both empty and non-empty slices will be evaluated (not segmenting empty slices is also important to ensure clinical application).
+## Our Approach: 3-Model Ensemble
 
-Students will have access to a public leaderboard during the challenge, with the performance of their models on the test set.
+Rather than relying on a single architecture, we trained three complementary segmentation models with diverse inductive biases and combined their predictions via learned ensemble weights optimized on Out-of-Fold (OOF) inference.
 
-We have trained a baseline model, which is essentially an nnU-Net trained on all CT data (from the training dataset), with no preprocessing and no PET images. You are expected to improve the baseline DSC achieved by our model.
+All three models share **identical 5-fold cross-validation splits** (center-stratified, patient-level) to prevent data leakage when optimizing ensemble weights.
 
-External data
-In addition to the Kaggle evaluation, final models will be validated on an external database that is not accessible to participants. To enable this external validation:
+### Model 1 — U-Net with EfficientNet-B4 + PET-Guided Crop
 
-Each group must submit a final, fully reproducible notebook.
-The notebook must be clearly documented, well structured, and well commented.
-All preprocessing, training, and inference steps must be explicitly described.
-Therefore, before the final presentation, we will:
+A classic encoder-decoder U-Net with an EfficientNet-B4 backbone. Instead of resizing the full 512×512 slice, we use the PET hotspot (95th-percentile threshold) to compute a tight bounding box around the most metabolically active region, expand it by a 64 px margin, crop it, and resize to 256×256.
 
-Execute the submitted notebooks on the external dataset.
-Generate predictions.
-Evaluate performance using the same evaluation framework.
+Predictions are **pasted back into 512×512 space** before ensembling, preserving spatial alignment.
 
-Kaggle submission format converter:
-import os
-import argparse
-import nibabel as nib
-import numpy as np
-import pandas as pd
+| | |
+|---|---|
+| Encoder | EfficientNet-B4 |
+| Input resolution | 256×256 (cropped ROI) |
+| Channels | 2 (CT, PET) |
+| CT range | [−160, 240] HU → [0, 1] |
+| PET normalization | Z-score on non-zero voxels |
 
-def mask_to_rle(mask: np.ndarray) -> str:
-"""
-Convert a binary mask to RLE (Run-Length Encoding).
+### Model 2 — U-Net with EfficientNet-B3 (Full Resolution)
 
-    Args:
-        mask: 2D or 3D numpy array of 0s and 1s
+Same encoder-decoder U-Net architecture with a lighter EfficientNet-B3 backbone, operating at the **full 512×512 resolution** with no cropping. A deliberately different PET normalization strategy (clipped to [0, 10] instead of z-score) ensures the two convolutional models capture complementary signal and add diversity to the ensemble.
 
-    Returns:
-        RLE string
-    """
-    pixels = mask.flatten(order='F')  # column-major flattening is standard
-    pixels = np.concatenate([[0], pixels, [0]])
-    runs = np.where(pixels[1:] != pixels[:-1])[0] + 1
-    runs[1::2] -= runs[::2]
+| | |
+|---|---|
+| Encoder | EfficientNet-B3 |
+| Input resolution | 512×512 (full slice) |
+| Channels | 2 (CT, PET) |
+| CT range | [−200, 300] HU → [0, 1] |
+| PET normalization | Clip [0, 10] → [0, 1] |
 
-    return " ".join(map(str, runs))
+### Model 3 — SegFormer (MiT-B2)
 
-def generate_submission_csv(predictions_folder: str, output_csv: str):
-"""
-Reads all NIfTI prediction masks in a folder, converts them to RLE, and
-writes a submission CSV.
+A transformer-based segmentation model using the Mix Transformer (MiT-B2) encoder. SegFormer applies **hierarchical attention with overlapping patch embeddings** to produce multi-scale feature representations without positional encodings, giving it a global receptive field that complements the local, convolution-biased U-Net models.
 
-    Args:
-        predictions_folder: path to folder containing predicted NIfTI files
-        output_csv: path to save the submission CSV
-    """
-    rows = []
+Input uses 3 channels (CT, PET, CT duplicate) to match the expected RGB-style format of the pretrained MiT backbone.
 
-    # Get sorted list of prediction files
-    files = sorted(os.listdir(predictions_folder))
+| | |
+|---|---|
+| Encoder | MiT-B2 (Mix Transformer) |
+| Input resolution | 512×512 (full slice) |
+| Channels | 3 (CT, PET, CT) |
+| CT range | [−200, 300] HU → [0, 1] |
+| PET normalization | Clip [0, 15] → [0, 1] |
 
-    for f in files:
-        if f.endswith(".nii") or f.endswith(".nii.gz"):
-            # ID is filename without extension
-            id_ = os.path.splitext(os.path.splitext(f)[0])[0]  # handles .nii.gz
+---
 
-            # Load mask
-            mask_path = os.path.join(predictions_folder, f)
-            mask = nib.load(mask_path).get_fdata()
+## Ensemble Pipeline
 
-            # Convert to binary mask (0/1)ranger
-            mask = (mask > 0).astype(np.uint8)
+```
+          ┌─────────────────────────────────┐
+          │         Training Set            │
+          │      (3,618 CT+PET slices)      │
+          └──────────────┬──────────────────┘
+                         │  5-fold CV (same splits for all models)
+          ┌──────────────┼──────────────────┐
+          ▼              ▼                  ▼
+   [Model 1]        [Model 2]          [Model 3]
+  U-Net B4 +       U-Net B3          SegFormer
+  PET crop         full-res           MiT-B2
+          │              │                  │
+          └──────────────┼──────────────────┘
+                         │  OOF probability maps
+                         ▼
+               scipy.optimize (SLSQP)
+               → learned weights w₁, w₂, w₃
+                         │
+                         ▼
+              Ensemble = w₁·P₁ + w₂·P₂ + w₃·P₃
+                         │
+              Threshold 0.5 + small-CC removal
+                         │
+                         ▼
+                  submission.csv (RLE)
+```
 
-            # Convert to RLE
-            rle = mask_to_rle(mask)
+Ensemble weights are found by minimizing negative OOF Dice with `scipy.optimize.minimize` (SLSQP). The learned weights came out nearly uniform (≈ 0.33 each), confirming that each model contributes independently useful signal.
 
-            rows.append({"ID": id_, "Mask": rle})
+### Test-Time Augmentation
 
-    df = pd.DataFrame(rows)
-    df.to_csv(output_csv, index=False)
-    print(f"Submission CSV saved to {output_csv}")
+All three models apply **horizontal-flip TTA**: predictions are averaged from the original and horizontally flipped input before ensemble.
 
-if **name** == "**main**":
-parser = argparse.ArgumentParser(
-description="Convert NIfTI prediction masks to RLE format for submission."
-)
-parser.add_argument(
-"-i", "--input",
-type=str,
-required=True,
-help="Path to folder containing predicted NIfTI files"
-)
-parser.add_argument(
-"-o", "--output",
-type=str,
-required=True,
-help="Path to save the output submission CSV"
-)
+### Post-processing
 
-    args = parser.parse_args()
-    generate_submission_csv(args.input, args.output)
+Small connected components (< 32 pixels) are removed from the final binary mask before RLE encoding.
 
-All data used in this project are derived from the HECKTOR (Head and Neck Tumor Segmentation and Outcome Prediction) 2025 challenge: (https://hecktor25.grand-challenge.org/). HECKTOR is a well-established international benchmark in the medical image analysis community. The 2025 edition, presented at MICCAI 2025, significantly expanded the scale, diversity, and clinical relevance of the dataset, making it one of the largest multicentric PET/CT collections available for head and neck cancer research. The original HECKTOR 2025 database includes more than 1,200 patients from over 11 centers. For this course challenge, a curated subset of the data is provided.
+---
 
-Training data (Train)
-imagesCT_Tr: CT slices in NIfTI format.
-imagesPET_Tr: PET slices, co-registered with CT slices, in NIfTI format.
-labels_Tr: segmentations in NIfTI format.
-Ground-truth segmentations were produced by clinical experts using standardized contouring guidelines. Students should be aware that tumors may be small, fragmented, or multifocal; and a significant class imbalance exists between tumor and background.
+## Qualitative Results
 
-Test data
-imagesCT_Ts: test CT Slices
-imagesPET_Ts: test PET slices, co-registered with CT slices, in NIfTI format.
-Important information
-For each patient we have included 6 2D slices containing the tumor, and 2 without the tumor. If the number of two-dimensional slices containing tumor was below 6, we only provide one empty two-dimensional slice, and the remaining ones all contain tumor. It is up to you to decide if you want to use all the slices for every patient or not. However, for the test set, you need to upload the prediction for every image (whereas it contains tumor or not).
+The image below shows the ensemble in action on a held-out validation sample. The soft probability map (left) and final binary prediction (right) are compared against the ground-truth contour.
 
-Participants must generate segmentation predictions for the test images and submit them to Kaggle in the form of a CSV file.
+![Ensemble prediction visualization](assets/interpretation.png)
 
-Predictions are generated as segmentation masks (e.g., in NIfTI format).
-These predictions must then be converted into the required CSV format following RLE format.
-A reference script is provided to convert NIfTI segmentation outputs into RLE format.
+---
 
-The data is structured as Train/Train/imagesCT_Tr (where files are Center_00_000_0179_0000.nii), Train/Train/imagesPET_Tr (where files are Center_00_000_0179_0001.nii), Train/Train/labels_Tr (where files are Center_00_000_0179.nii)
-and then Test/Test/imagesCT_Ts (again with .nii Center_00_001_0282_0000.nii) and Test/Test/imagesPET_Ts (with .nii like Center_00_001_0282_0001.nii )
+## Results
+
+| Model | Val DSC (OOF) | Kaggle Public |
+|---|---|---|
+| U-Net EfficientNet-B4 (full slice) | — | ~0.754 |
+| U-Net EfficientNet-B4 + PET crop | — | ~0.774 |
+| **3-Model Ensemble** | **0.837** | — |
+
+---
+
+## Repository Structure
+
+```
+tumor-segmentation/
+├── final_ensemble.ipynb          # Main submission notebook — runs the full pipeline
+├── individual_models/
+│   ├── 2d_unet_efficientnet_guided_crop_plan.ipynb   # Model 1 training
+│   ├── efficientnet-b3.ipynb                         # Model 2 training
+│   └── airadmic_segformer_v4_def.ipynb               # Model 3 training
+├── 2d_unet_efficientnet/         # Modular Python scripts (dataset, model, train, predict)
+├── assets/
+│   └── interpretation.png        # Ensemble visualization
+└── .gitignore
+```
+
+`final_ensemble.ipynb` is the **authoritative submission notebook**. It loads pre-trained weights for all three models, runs OOF weight optimization, performs test inference with TTA, and writes `submission.csv`.
+
+---
+
+## Setup & Usage
+
+### Dependencies
+
+```bash
+pip install torch torchvision segmentation-models-pytorch albumentations nibabel scikit-learn pandas transformers scipy
+```
+
+Python 3.10+, CUDA recommended.
+
+### Paths
+
+Update the `CFG` class at the top of `final_ensemble.ipynb`:
+
+```python
+class CFG:
+    DATA_ROOT   = Path("/path/to/competition/data")
+    WEIGHTS_DIR = Path("/path/to/weights")
+```
+
+Weights for all 5 folds of each model (15 checkpoints total) must be present in `WEIGHTS_DIR`:
+
+| File pattern | Model |
+|---|---|
+| `guided_eff_fold_<k>_best.pth` | Model 1 — U-Net B4 + PET crop |
+| `unet_effb3_tta_fold<k>.pth` | Model 2 — U-Net B3 |
+| `segformer_best_model_fold_<k>.pt` | Model 3 — SegFormer |
+
+### Run
+
+Open and run `final_ensemble.ipynb` top-to-bottom. The notebook will:
+1. Build the training DataFrame and assign folds.
+2. Run OOF inference across all 3 models × 5 folds.
+3. Optimize ensemble weights via SLSQP.
+4. Run test inference with TTA.
+5. Write `submission.csv`.
+
+---
+
+## AI Use
+
+AI assistance (Claude Code) was used to help implement abstractions such as the center-stratified 5-fold splitting logic to prevent data leakage across the three independently trained models.

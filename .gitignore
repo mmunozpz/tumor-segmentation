@@ -27,14 +27,35 @@ Test/
 *.mha
 *.mhd
 
-# Model outputs & submissions
-outputs/
+# Model weights & submissions
+weights/
+weights.zip
 checkpoints/
+outputs/
 runs/
 *.pth
 *.pt
 *.ckpt
 *.csv
+
+# Dev / planning files (internal, not for repo)
+CLAUDE.md
+tests/
+.claude/
+check_weights.py
+thoughts.md
+*_plan.md
+*_guided_crop.md
+
+# Old exploratory notebooks superseded by individual_models/
+airadmic_segformer_v3.ipynb
+airadmic_segformer_v4_def_outputs.ipynb
+attention_resunet.ipynb
+attention_resunet_guided_crop.ipynb
+2d_unet_efficientnet.ipynb
+
+# Session / scratch files
+*.txt
 
 # IDE
 .vscode/
