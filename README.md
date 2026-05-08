@@ -117,12 +117,12 @@ The image below shows the ensemble in action on a held-out validation sample.
 
 ## Results
 
-| Model | OOF Dice | Kaggle Public DSC |
-|---|---|---|
-| U-Net EfficientNet-B4 + PET-guided crop | — | 0.774 |
-| U-Net EfficientNet-B3 (full resolution) | — | 0.776 |
-| SegFormer MiT-B2 | — | 0.768 |
-| **3-Model Ensemble** | **0.837** | **0.788** |
+| Model  | Kaggle DSC |
+|---|---|
+| U-Net EfficientNet-B4 + PET-guided crop |  0.774 |
+| U-Net EfficientNet-B3 (full resolution) |  0.776 |
+| SegFormer MiT-B2 |  0.768 |
+| **3-Model Ensemble** | **0.788** |
 
 ---
 
