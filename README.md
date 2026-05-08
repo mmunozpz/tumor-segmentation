@@ -1,4 +1,4 @@
-# Head & Neck Tumor Segmentation — 3-Model Ensemble
+# Head & Neck Tumor Segmentation. A 3-Model Ensemble
 
 **AIRxMic 2026 Challenge · HECKTOR 2025 Dataset**
 
@@ -24,7 +24,7 @@ Rather than relying on a single architecture, we trained three complementary seg
 
 All three models share **identical 5-fold cross-validation splits** (center-stratified, patient-level) to prevent data leakage when optimizing ensemble weights.
 
-### Model 1 — U-Net with EfficientNet-B4 + PET-Guided Crop
+### Model 1 -> U-Net with EfficientNet-B4 + PET-Guided Crop
 
 A classic encoder-decoder U-Net with an EfficientNet-B4 backbone. Instead of resizing the full 512×512 slice, we use the PET hotspot (95th-percentile threshold) to compute a tight bounding box around the most metabolically active region, expand it by a 64 px margin, crop it, and resize to 256×256.
 
@@ -38,7 +38,7 @@ Predictions are **pasted back into 512×512 space** before ensembling, preservin
 | CT range | [−160, 240] HU → [0, 1] |
 | PET normalization | Z-score on non-zero voxels |
 
-### Model 2 — U-Net with EfficientNet-B3 (Full Resolution)
+### Model 2 -> U-Net with EfficientNet-B3 (Full Resolution)
 
 Same encoder-decoder U-Net architecture with a lighter EfficientNet-B3 backbone, operating at the **full 512×512 resolution** with no cropping. A deliberately different PET normalization strategy (clipped to [0, 10] instead of z-score) ensures the two convolutional models capture complementary signal and add diversity to the ensemble.
 
@@ -50,7 +50,7 @@ Same encoder-decoder U-Net architecture with a lighter EfficientNet-B3 backbone,
 | CT range | [−200, 300] HU → [0, 1] |
 | PET normalization | Clip [0, 10] → [0, 1] |
 
-### Model 3 — SegFormer (MiT-B2)
+### Model 3 -> SegFormer (MiT-B2)
 
 A transformer-based segmentation model using the Mix Transformer (MiT-B2) encoder. SegFormer applies **hierarchical attention with overlapping patch embeddings** to produce multi-scale feature representations without positional encodings, giving it a global receptive field that complements the local, convolution-biased U-Net models.
 
@@ -109,7 +109,7 @@ Small connected components (< 32 pixels) are removed from the final binary mask 
 
 ## Qualitative Results
 
-The image below shows the ensemble in action on a held-out validation sample. The soft probability map (left) and final binary prediction (right) are compared against the ground-truth contour.
+The image below shows the ensemble in action on a held-out validation sample. 
 
 ![Ensemble prediction visualization](assets/interpretation.png)
 
