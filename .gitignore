@@ -38,7 +38,7 @@ runs/
 *.ckpt
 *.csv
 
-# Dev / planning files (internal, not for repo)
+# Dev / planning files and internal scripts (not for repo)
 CLAUDE.md
 tests/
 .claude/
@@ -46,6 +46,7 @@ check_weights.py
 thoughts.md
 *_plan.md
 *_guided_crop.md
+2d_unet_efficientnet/
 
 # Old exploratory notebooks superseded by individual_models/
 airadmic_segformer_v3.ipynb

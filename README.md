@@ -134,7 +134,6 @@ tumor-segmentation/
 │   ├── 2d_unet_efficientnet_guided_crop_plan.ipynb   # Model 1 training
 │   ├── efficientnet-b3.ipynb                         # Model 2 training
 │   └── airadmic_segformer_v4_def.ipynb               # Model 3 training
-├── 2d_unet_efficientnet/         # Modular Python scripts (dataset, model, train, predict)
 ├── assets/
 │   └── interpretation.png        # Ensemble visualization
 └── .gitignore
@@ -154,27 +153,38 @@ pip install torch torchvision segmentation-models-pytorch albumentations nibabel
 
 Python 3.10+, CUDA recommended.
 
-### Paths
+### Step 1 — Train the individual models
 
-Update the `CFG` class at the top of `final_ensemble.ipynb`:
+Model weights are not included in this repository. You must train each model first using its notebook in `individual_models/`. Run each notebook top-to-bottom on the training data; each will save one checkpoint per fold:
+
+| Notebook | Saves |
+|---|---|
+| `2d_unet_efficientnet_guided_crop_plan.ipynb` | `guided_eff_fold_<k>_best.pth` (5 files) |
+| `efficientnet-b3.ipynb` | `unet_effb3_tta_fold<k>.pth` (5 files) |
+| `airadmic_segformer_v4_def.ipynb` | `segformer_best_model_fold_<k>.pt` (5 files) |
+
+### Step 2 — Consolidate weights
+
+Copy all 15 checkpoint files into a **single directory** (e.g. `weights/`). The folder should contain exactly:
+
+```
+weights/
+├── guided_eff_fold_0_best.pth  …  guided_eff_fold_4_best.pth
+├── unet_effb3_tta_fold0.pth    …  unet_effb3_tta_fold4.pth
+└── segformer_best_model_fold_0.pt … segformer_best_model_fold_4.pt
+```
+
+### Step 3 — Update paths and run the ensemble
+
+Edit the `CFG` class at the top of `final_ensemble.ipynb` to point to your data and weights:
 
 ```python
 class CFG:
     DATA_ROOT   = Path("/path/to/competition/data")
-    WEIGHTS_DIR = Path("/path/to/weights")
+    WEIGHTS_DIR = Path("/path/to/weights")   # folder from Step 2
 ```
 
-Weights for all 5 folds of each model (15 checkpoints total) must be present in `WEIGHTS_DIR`:
-
-| File pattern | Model |
-|---|---|
-| `guided_eff_fold_<k>_best.pth` | Model 1 — U-Net B4 + PET crop |
-| `unet_effb3_tta_fold<k>.pth` | Model 2 — U-Net B3 |
-| `segformer_best_model_fold_<k>.pt` | Model 3 — SegFormer |
-
-### Run
-
-Open and run `final_ensemble.ipynb` top-to-bottom. The notebook will:
+Then run `final_ensemble.ipynb` top-to-bottom. It will:
 1. Build the training DataFrame and assign folds.
 2. Run OOF inference across all 3 models × 5 folds.
 3. Optimize ensemble weights via SLSQP.
